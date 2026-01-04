@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>中華民國身分證驗證器 (含對照表)</title>
+    <style>
+        body { font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; background-color: #f0f2f5; display: flex; flex-direction: column; align-items: center; padding: 40px; }
+        .container { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); width: 100%; max-width: 600px; }
+        h2 { color: #1a73e8; text-align: center; margin-top: 0; }
+        input { width: 100%; padding: 15px; font-size: 22px; border: 2px solid #dfe1e5; border-radius: 8px; box-sizing: border-box; text-transform: uppercase; text-align: center; letter-spacing: 4px; font-weight: bold; }
+        input:focus { border-color: #1a73e8; outline: none; box-shadow: 0 0 8px rgba(26,115,232,0.2); }
+        
+        /* 字母對照表樣式 */
+        .map-section { margin-top: 20px; background: #fff; border: 1px solid #dadce0; border-radius: 8px; padding: 15px; }
+        .map-title { font-size: 14px; font-weight: bold; color: #5f6368; margin-bottom: 10px; border-bottom: 1px dashed #ccc; padding-bottom: 5px; }
+        .map-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; font-size: 12px; text-align: center; }
+        .map-item { padding: 4px; background: #f8f9fa; border-radius: 4px; }
+        .map-item span { color: #1a73e8; font-weight: bold; }
+
+        .result-box { margin-top: 25px; display: none; }
+        .status { padding: 15px; border-radius: 6px; font-weight: bold; text-align: center; margin-bottom: 15px; }
+        .success { background-color: #e6f4ea; color: #1e8e3e; border: 1px solid #ceead6; }
+        .error { background-color: #fce8e6; color: #d93025; border: 1px solid #fad2cf; }
+        .process-log { background-color: #202124; color: #e8eaed; border-radius: 6px; padding: 20px; font-family: "Courier New", monospace; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+        .label { color: #8ab4f8; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>身分證驗證與計算過程</h2>
+    <input type="text" id="idInput" placeholder="請輸入 10 碼字號" maxlength="10">
+
+    <div class="map-section">
+        <div class="map-title">字母與代碼對照表 (Alphabet to Code Map)</div>
+        <div id="mapGrid" class="map-grid"></div>
+    </div>
+    
+    <div id="resultBox" class="result-box">
+        <div id="statusMsg" class="status"></div>
+        <div id="processDetail" class="process-log"></div>
+    </div>
+</div>
+
+<script>
+    const letterMap = {
+        'A':10,'B':11,'C':12,'D':13,'E':14,'F':15,'G':16,'H':17,'I':34,
+        'J':18,'K':19,'L':20,'M':21,'N':22,'O':35,'P':23,'Q':24,'R':25,
+        'S':26,'T':27,'U':28,'V':29,'W':32,'X':30,'Y':31,'Z':33
+    };
+
+    // 初始化對照表介面
+    const mapGrid = document.getElementById('mapGrid');
+    Object.keys(letterMap).sort().forEach(key => {
+        const div = document.createElement('div');
+        div.className = 'map-item';
+        div.innerHTML = `${key}:<span>${letterMap[key]}</span>`;
+        mapGrid.appendChild(div);
+    });
+
+    const idInput = document.getElementById('idInput');
+    const resultBox = document.getElementById('resultBox');
+    const statusMsg = document.getElementById('statusMsg');
+    const processDetail = document.getElementById('processDetail');
+
+    idInput.addEventListener('input', function() {
+        let id = this.value.toUpperCase();
+        if (id.length < 10) {
+            resultBox.style.display = 'none';
+            return;
+        }
+
+        resultBox.style.display = 'block';
+        const regex = /^[A-Z][12][0-9]{8}$/;
+        
+        if (!regex.test(id)) {
+            statusMsg.className = 'status error';
+            statusMsg.innerText = "格式錯誤：開頭字母，第二碼 1/2，共 10 碼。";
+            processDetail.innerText = "無法解析格式錯誤的號碼。";
+            return;
+        }
+
+        let log = "=== 計算過程說明 ===\n\n";
+        let L1 = id[0];
+        let numL1 = letterMap[L1];
+        let n10 = Math.floor(numL1 / 10);
+        let n1 = numL1 % 10;
+        let step1Sum = n10 + n1 * 9;
+
+        log += `[步驟1] 字母代碼處理：\n`;
+        log += `   字母 ${L1} 對應數字為 ${numL1}\n`;
+        log += `   公式：十位數 + (個位數 × 9)\n`;
+        log += `   計算：${n10} + (${n1} × 9) = ${step1Sum}\n\n`;
+
+        log += `[步驟2] 數字權重累加：\n`;
+        const weights = [8, 7, 6, 5, 4, 3, 2, 1];
+        let step2Sum = 0;
+        for (let i = 0; i < 8; i++) {
+            let digit = parseInt(id[i + 1]);
+            let w = weights[i];
+            let p = digit * w;
+            step2Sum += p;
+            log += `   第 ${i+2} 碼 (${digit}) × ${w} = ${p}\n`;
+        }
+        log += `   數字部分小計：${step2Sum}\n\n`;
+
+        let totalSum = step1Sum + step2Sum;
+        let remainder = totalSum % 10;
+        let checkDigit = (10 - remainder) % 10;
+        let lastDigit = parseInt(id[9]);
+
+        log += `[步驟3] 檢查碼判定：\n`;
+        log += `   所有加權總和 = ${step1Sum} + ${step2Sum} = ${totalSum}\n`;
+        log += `   總和除以 10 的餘數 = ${remainder}\n`;
+        log += `   檢查碼計算 (10 - ${remainder}) mod 10 = ${checkDigit}\n\n`;
+        log += `=== 結論 ===\n`;
+        log += `預期檢查碼：${checkDigit}\n實際輸入碼：${lastDigit}`;
+
+        if (checkDigit === lastDigit) {
+            statusMsg.className = 'status success';
+            statusMsg.innerText = `✅ 驗證通過！該字號邏輯正確。`;
+        } else {
+            statusMsg.className = 'status error';
+            statusMsg.innerText = `❌ 驗證失敗！檢查碼應為 ${checkDigit}。`;
+        }
+        
+        processDetail.innerText = log;
+    });
+</script>
+
+</body>
+</html>
